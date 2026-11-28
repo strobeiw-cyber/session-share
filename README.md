@@ -59,6 +59,25 @@ From a terminal you can also run `node start.mjs`, with these options:
 
 The rest of this README covers the manual steps the script automates.
 
+## Testing with people anywhere (e.g. Discord)
+
+You only need one computer with Live. Double-click **Share Online.command** (Mac) or
+**Share Online.cmd** (Windows), or run `node start.mjs --share`. On top of the normal setup,
+it:
+
+1. Builds **Session-Share.ablx**, the file testers install, and shows it in Finder.
+2. Downloads Cloudflare's free `cloudflared` tool (one time only) and opens a temporary
+   [quick tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/do-more-with-tunnels/trycloudflare/).
+   That gives your relay a public `https://….trycloudflare.com` address. No account needed.
+3. Prints a ready-to-paste Discord message with that address, and saves it to
+   `discord-post.txt`.
+
+Testers don't need Node or the SDK. They drop the `.ablx` onto Live's Settings → Extensions
+page, enter your address in the Server field, and join with your code. The address only
+works while your computer and that window stay on, and it changes each time you run
+`--share`. Quick tunnels are meant for testing. For a permanent setup, host `server/`
+online.
+
 ## How it works
 
 ```

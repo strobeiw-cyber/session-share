@@ -104,7 +104,8 @@ function rateLimited(key, limit, windowMs) {
   buckets.set(key, b);
   return b.count > limit;
 }
-const clientIp = (req) => String(req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0].trim();
+// Behind Cloudflare (e.g. a quick tunnel) the real address is in cf-connecting-ip.
+const clientIp = (req) => String(req.headers["cf-connecting-ip"] ?? req.headers["x-forwarded-for"] ?? req.socket.remoteAddress ?? "").split(",")[0].trim();
 
 async function removeSession(code) {
   const s = sessions.get(code);

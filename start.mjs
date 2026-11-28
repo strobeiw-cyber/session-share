@@ -6,6 +6,8 @@
 //   node start.mjs --sdk <path>    use the SDK zip or folder at <path>
 //   node start.mjs --live <path>   use this Live app (.app on Mac, .exe on Windows)
 //   node start.mjs --no-relay      don't start a local relay (you use a hosted one)
+//   node start.mjs --share         also put the relay online with a free Cloudflare quick
+//                                  tunnel and build the .ablx, so people anywhere can test
 //
 // Steps: check Node → find the SDK packages → find Live → write .env →
 // install dependencies → start the relay → launch the extension in Live.
@@ -31,7 +33,9 @@ const flag = (name) => args.includes(name);
 const option = (name) => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 
 const c = { bold: (s) => `\x1b[1m${s}\x1b[0m`, green: (s) => `\x1b[32m${s}\x1b[0m`, yellow: (s) => `\x1b[33m${s}\x1b[0m`, red: (s) => `\x1b[31m${s}\x1b[0m`, dim: (s) => `\x1b[2m${s}\x1b[0m` };
-const step = (n, text) => console.log(`\n${c.bold(`[${n}/6]`)} ${text}`);
+const SHARE = flag("--share");
+const TOTAL = SHARE ? 7 : 6;
+const step = (n, text) => console.log(`\n${c.bold(`[${n}/${TOTAL}]`)} ${text}`);
 const ok = (text) => console.log(`  ${c.green("✓")} ${text}`);
 const warn = (text) => console.log(`  ${c.yellow("!")} ${text}`);
 function fail(text) {
@@ -246,12 +250,94 @@ if (flag("--no-relay")) {
     ok(`Relay running at http://localhost:${RELAY_PORT}`);
     const lan = Object.values(os.networkInterfaces()).flat().find((i) => i && i.family === "IPv4" && !i.internal)?.address;
     if (lan) warn(`People on your Wi-Fi can use server address http://${lan}:${RELAY_PORT}`);
-    warn("For people elsewhere, host the server/ folder online (see README).");
+    if (!SHARE) warn("For people elsewhere, run with --share, or host the server/ folder online (see README).");
   }
 }
 
+// ---------- (--share) tunnel + .ablx ----------
+let tunnel = null;
+if (SHARE) {
+  if (flag("--no-relay")) fail("--share needs the local relay, so it can't be combined with --no-relay.");
+  step(6, "Putting the relay online and building the file for testers");
+
+  // 1. The installable extension.
+  if (!run("npm", ["run", "package", "--silent"], EXT)) fail("Building the .ablx failed.");
+  const built = fs.readdirSync(EXT).filter((n) => n.endsWith(".ablx")).map((n) => path.join(EXT, n)).sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs)[0];
+  if (!built) fail("Couldn't find the built .ablx file.");
+  const ablx = path.join(ROOT, "Session-Share.ablx");
+  fs.copyFileSync(built, ablx);
+  ok(`Built ${ablx}`);
+
+  // 2. A public https address for the relay.
+  const cloudflared = await getCloudflared();
+  tunnel = spawn(cloudflared, ["tunnel", "--no-autoupdate", "--url", `http://localhost:${RELAY_PORT}`], { stdio: ["ignore", "pipe", "pipe"] });
+  const publicUrl = await new Promise((resolve) => {
+    const t = setTimeout(() => resolve(null), 45_000);
+    const scan = (d) => { const m = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/.exec(String(d)); if (m) { clearTimeout(t); resolve(m[0]); } };
+    tunnel.stdout.on("data", scan);
+    tunnel.stderr.on("data", scan);
+    tunnel.on("exit", () => { clearTimeout(t); resolve(null); });
+  });
+  if (!publicUrl) { relay?.kill(); fail("Couldn't open a Cloudflare tunnel. Check your internet connection and try again."); }
+
+  // The address can take a few seconds to start working.
+  let reachable = false;
+  for (let i = 0; i < 20 && !reachable; i++) {
+    reachable = await fetch(`${publicUrl}/health`).then((r) => r.ok).catch(() => false);
+    if (!reachable) await new Promise((r) => setTimeout(r, 2000));
+  }
+  if (reachable) ok(`Relay is online at ${c.bold(publicUrl)}`);
+  else warn(`Tunnel opened at ${publicUrl}, but it isn't answering yet. It usually starts working within a minute.`);
+
+  const post = [
+    "**Session Share test – share files + chat between computers running Ableton Live**",
+    "",
+    "Needs Live Suite with Extensions (12.4.5 beta or later, or the Live 13 beta).",
+    "1. Download the attached **Session-Share.ablx** and drop it onto Live → Settings → Extensions.",
+    "2. In Live, right-click any track or clip → **Session Share…**",
+    `3. Set **Server** to: ${publicUrl}  → click Save`,
+    "4. Enter a user name, type the session code below, click **Join**.",
+    "",
+    "Session code: (paste it here after you click Create)",
+    "",
+    "Only works while I'm online. Unofficial community project, not made by Ableton.",
+  ].join("\n");
+  const postPath = path.join(ROOT, "discord-post.txt");
+  fs.writeFileSync(postPath, post + "\n");
+  console.log(`\n  ${c.bold("Post this in Discord")} (also saved to discord-post.txt) and attach Session-Share.ablx:\n`);
+  console.log(post.split("\n").map((l) => "    " + l).join("\n"));
+  console.log(c.dim(`\n  The address changes every time you run --share, so post the new one each time.`));
+  if (isMac) spawn("open", ["-R", ablx], { detached: true, stdio: "ignore" }).unref();
+}
+
+async function getCloudflared() {
+  const onPath = spawnSync(isWin ? "where" : "which", ["cloudflared"], { encoding: "utf8" });
+  if (onPath.status === 0) return onPath.stdout.split(/\r?\n/)[0].trim();
+  const tools = path.join(ROOT, ".tools");
+  const exe = path.join(tools, isWin ? "cloudflared.exe" : "cloudflared");
+  if (fs.existsSync(exe)) return exe;
+  const arch = process.arch === "arm64" ? "arm64" : "amd64";
+  const asset = isMac ? `cloudflared-darwin-${arch}.tgz` : isWin ? "cloudflared-windows-amd64.exe" : `cloudflared-linux-${arch}`;
+  console.log(c.dim(`  Downloading Cloudflare's tunnel tool (${asset}, one time only)…`));
+  const res = await fetch(`https://github.com/cloudflare/cloudflared/releases/latest/download/${asset}`).catch(() => null);
+  if (!res?.ok) fail("Couldn't download cloudflared. Install it yourself (on a Mac: brew install cloudflared) and run this again.");
+  fs.mkdirSync(tools, { recursive: true });
+  const data = Buffer.from(await res.arrayBuffer());
+  if (asset.endsWith(".tgz")) {
+    const tgz = path.join(tools, asset);
+    fs.writeFileSync(tgz, data);
+    if (!run("tar", ["-xzf", tgz, "-C", tools])) fail("Couldn't unpack cloudflared.");
+    fs.rmSync(tgz);
+  } else {
+    fs.writeFileSync(exe, data);
+  }
+  if (!isWin) fs.chmodSync(exe, 0o755);
+  ok("Downloaded cloudflared");
+  return exe;
+}
+
 // ---------- 6. Extension ----------
-step(6, "Launching the extension in Live");
+step(TOTAL, "Launching the extension in Live");
 console.log(`  Before continuing, make sure that:
     • ${c.bold("Live is open")}
     • ${c.bold("Settings → Extensions → Developer Mode")} is turned on`);
@@ -260,10 +346,11 @@ await ask("  Press Return when ready… ");
 const ext = spawn("npm", ["start"], { cwd: EXT, stdio: "inherit", shell: isWin });
 console.log(c.dim("\n  In Live, right-click any track, clip or scene → Session Share…\n  Press Ctrl+C here to stop.\n"));
 
-const shutdown = () => { relay?.kill(); ext.kill(); };
+const shutdown = () => { tunnel?.kill(); relay?.kill(); ext.kill(); };
 process.on("SIGINT", shutdown);
 process.on("SIGTERM", shutdown);
 ext.on("exit", (code) => {
+  tunnel?.kill();
   relay?.kill();
   if (code && code !== 130) {
     console.log(c.red(`\n  The extension stopped (exit code ${code}). Check that Developer Mode is on, then run this again.`));

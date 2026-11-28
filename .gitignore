@@ -9,3 +9,6 @@ dist/
 .env
 server/data/
 .DS_Store
+.tools/
+Session-Share.ablx
+discord-post.txt
