@@ -293,7 +293,7 @@ if (SHARE) {
     "**Session Share test – share files + chat between computers running Ableton Live**",
     "",
     "Needs Live Suite with Extensions (12.4.5 beta or later, or the Live 13 beta).",
-    "1. Download the attached **Session-Share.ablx** and drop it onto Live → Settings → Extensions.",
+    "1. Download the attached **Session-Share.ablx** and drop it onto Live → Settings → Extensions. Keep **Developer Mode OFF** there.",
     "2. In Live, right-click any track or clip → **Session Share…**",
     `3. Set **Server** to: ${publicUrl}  → click Save`,
     "4. Enter a user name, type the session code below, click **Join**.",
