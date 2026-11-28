@@ -1,0 +1,586 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Session Share</title>
+<link rel="icon" href="data:,">
+<script>/*__BOOT__*/</script>
+<style>
+  :root {
+    --bg: #2b2b2b;
+    --panel: #363636;
+    --panel-2: #404040;
+    --line: #1f1f1f;
+    --text: #e8e8e8;
+    --muted: #9a9a9a;
+    --yellow: #ffb532;
+    --blue: #4fb6e8;
+    --green: #7fd36b;
+    --red: #ff6a5c;
+    --input: #1f1f1f;
+    --radius: 4px;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--text);
+    font: 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+    display: flex; flex-direction: column; overflow: hidden; user-select: none;
+  }
+  input, button { font: inherit; color: inherit; }
+  input {
+    background: var(--input); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 6px 8px; outline: none; user-select: text;
+  }
+  input:focus { border-color: var(--blue); }
+  button {
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--radius);
+    padding: 6px 12px; cursor: pointer; white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: #4a4a4a; }
+  button:disabled { opacity: .45; cursor: default; }
+  button.primary { background: var(--yellow); color: #111; border-color: var(--yellow); font-weight: 600; }
+  button.primary:hover:not(:disabled) { background: #ffc55c; }
+  button.small { padding: 2px 8px; font-size: 12px; }
+  button.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  button.ghost:hover:not(:disabled) { color: var(--text); background: var(--panel-2); }
+  .muted { color: var(--muted); }
+  .hidden { display: none !important; }
+
+  /* Header */
+  header {
+    display: flex; align-items: center; gap: 10px; padding: 8px 12px;
+    background: var(--panel); border-bottom: 1px solid var(--line); flex: none;
+  }
+  header h1 { font-size: 14px; margin: 0 6px 0 0; font-weight: 600; letter-spacing: .02em; }
+  .code-pill {
+    display: flex; align-items: center; gap: 6px; background: var(--input);
+    border: 1px solid var(--line); border-radius: var(--radius); padding: 3px 4px 3px 10px;
+  }
+  .code-pill .code { font: 600 15px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .18em; color: var(--yellow); }
+  .status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+  .dot.on { background: var(--green); }
+  .dot.wait { background: var(--yellow); }
+  .spacer { flex: 1; }
+  #nameInput { width: 140px; }
+
+  /* Lobby */
+  #lobby { flex: 1; display: flex; align-items: center; justify-content: center; }
+  .lobby-card { width: 560px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 24px; }
+  .lobby-card h2 { margin: 0 0 4px; font-size: 18px; }
+  .lobby-card p { margin: 0 0 18px; }
+  .field label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+  .field input { width: 100%; }
+  .choices { display: grid; grid-template-columns: 1fr 1px 1fr; gap: 20px; margin-top: 20px; }
+  .choices .divider { background: var(--line); }
+  .choice h3 { margin: 0 0 4px; font-size: 13px; }
+  .choice p { margin: 0 0 12px; font-size: 12px; }
+  .choice button { width: 100%; }
+  #codeInput {
+    width: 100%; margin-bottom: 8px; text-transform: uppercase; text-align: center;
+    font: 600 18px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; letter-spacing: .3em; padding: 8px;
+  }
+  .server-row { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); display: flex; gap: 8px; align-items: center; font-size: 12px; }
+  .server-row input { flex: 1; font-size: 12px; padding: 4px 6px; }
+
+  /* Session */
+  #sessionView { flex: 1; display: grid; grid-template-columns: 1fr 300px; min-height: 0; }
+  #zones { overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  #zones > * { flex: none; }
+  .section-title { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 4px 0 -4px; }
+
+  .zone {
+    background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+    display: flex; flex-direction: column; min-height: 120px; position: relative;
+    transition: border-color .1s, background .1s;
+  }
+  .zone-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); }
+  .zone-head .title { font-weight: 600; }
+  .zone-head .sub { font-size: 12px; color: var(--muted); }
+  .zone-body { flex: 1; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .drop-hint {
+    flex: 1; display: flex; align-items: center; justify-content: center; text-align: center;
+    border: 1px dashed #555; border-radius: var(--radius); color: var(--muted); font-size: 12px; padding: 14px; min-height: 60px;
+  }
+  .zone.dragover { border-color: var(--yellow); background: #3d3a32; }
+  .zone.dragover .drop-hint { border-color: var(--yellow); color: var(--yellow); }
+  .zone.offline .zone-head .title { color: var(--muted); }
+  .zone.everyone { min-height: 170px; }
+  .zone.everyone .zone-head .title { color: var(--yellow); }
+
+  #people { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; }
+  .empty-people {
+    border: 1px dashed #555; border-radius: 6px; padding: 18px; text-align: center; color: var(--muted);
+  }
+
+  .file {
+    display: grid; grid-template-columns: 44px 1fr auto; gap: 8px; align-items: center;
+    background: var(--panel-2); border-radius: var(--radius); padding: 5px 6px;
+  }
+  .file .tag {
+    font: 600 10px/1 ui-monospace, Menlo, Consolas, monospace; text-align: center; padding: 4px 0;
+    border-radius: 3px; background: #2a2a2a; color: var(--blue); overflow: hidden;
+  }
+  .file .tag.midi { color: var(--yellow); }
+  .file .tag.live { color: var(--green); }
+  .file .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .meta { font-size: 11px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .file .actions { display: flex; gap: 4px; align-items: center; }
+  .file .err { color: var(--red); }
+  .bar { height: 3px; background: #2a2a2a; border-radius: 2px; overflow: hidden; margin-top: 3px; }
+  .bar > div { height: 100%; background: var(--blue); width: 0; transition: width .15s; }
+  .done { color: var(--green); font-size: 12px; }
+  /* Person boxes are narrower: put the buttons on their own row. */
+  #people .file { grid-template-columns: 44px 1fr; }
+  #people .file .actions { grid-column: 1 / -1; justify-content: flex-end; }
+  #people .file .actions:empty { display: none; }
+
+  #tray { background: #34393d; border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; }
+  #tray .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip {
+    display: flex; align-items: center; gap: 6px; background: var(--panel-2); border: 1px solid var(--blue);
+    border-radius: 14px; padding: 3px 4px 3px 10px; cursor: grab; font-size: 12px;
+  }
+  .chip button { padding: 0 6px; border-radius: 10px; }
+
+  /* Chat */
+  #chat { border-left: 1px solid var(--line); background: var(--panel); display: flex; flex-direction: column; min-height: 0; }
+  #chat .chat-head { padding: 10px 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; }
+  #chat .chat-head .title { font-weight: 600; }
+  #memberList { padding: 8px 12px; border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: 12px; }
+  #memberList span { display: flex; align-items: center; gap: 5px; }
+  #messages { flex: 1; overflow-y: auto; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; user-select: text; }
+  .msg .who { font-size: 11px; color: var(--muted); }
+  .msg .who b { color: var(--blue); font-weight: 600; }
+  .msg.mine .who b { color: var(--yellow); }
+  .msg .text { white-space: pre-wrap; word-wrap: break-word; }
+  .chat-empty { margin: auto; color: var(--muted); text-align: center; font-size: 12px; }
+  #chatForm { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
+  #chatInput { flex: 1; min-width: 0; }
+
+  /* Banner + toasts */
+  #banner { background: #4a2f2b; color: #ffd7d2; padding: 6px 12px; font-size: 12px; border-bottom: 1px solid var(--line); flex: none; display: flex; gap: 8px; align-items: center; }
+  #toasts { position: fixed; bottom: 14px; left: 14px; display: flex; flex-direction: column; gap: 6px; z-index: 10; max-width: 520px; }
+  .toast { background: #1d1d1d; border: 1px solid #555; border-left: 3px solid var(--red); padding: 8px 12px; border-radius: var(--radius); font-size: 12px; box-shadow: 0 4px 16px #0008; }
+  .toast.ok { border-left-color: var(--green); }
+</style>
+</head>
+<body>
+  <header>
+    <h1>Session Share</h1>
+    <div class="code-pill hidden" id="codePill" title="Share this code with up to 9 other people">
+      <span class="code" id="codeText"></span>
+      <button class="small" id="copyBtn">Copy</button>
+    </div>
+    <div class="status" id="status"><span class="dot"></span><span>Not connected</span></div>
+    <div class="spacer"></div>
+    <input id="nameInput" placeholder="Your name" maxlength="24" class="hidden" title="Your user name">
+    <button id="leaveBtn" class="hidden">Leave</button>
+    <button id="closeBtn" class="ghost" title="Close the window. You stay in the session.">Close</button>
+  </header>
+  <div id="banner" class="hidden"><span id="bannerText"></span><span class="spacer"></span><button class="small ghost" id="bannerClose">Dismiss</button></div>
+
+  <!-- Lobby: pick a name, create or join -->
+  <main id="lobby">
+    <div class="lobby-card">
+      <h2>Share files between computers running Live</h2>
+      <p class="muted">Create a session and send the 7-character code to up to 9 other people. Anyone with the code can join.</p>
+      <div class="field">
+        <label for="lobbyName">User name</label>
+        <input id="lobbyName" maxlength="24" placeholder="How others will see you">
+      </div>
+      <div class="choices">
+        <div class="choice">
+          <h3>Start a new session</h3>
+          <p class="muted">You'll get a code to share.</p>
+          <button class="primary" id="createBtn">Create</button>
+        </div>
+        <div class="divider"></div>
+        <div class="choice">
+          <h3>Join a session</h3>
+          <input id="codeInput" maxlength="7" placeholder="ABC1234" autocomplete="off" spellcheck="false">
+          <button id="joinBtn">Join</button>
+        </div>
+      </div>
+      <div class="server-row">
+        <span class="muted">Server</span>
+        <input id="relayInput" spellcheck="false">
+        <button class="small" id="relaySave">Save</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- Session -->
+  <main id="sessionView" class="hidden">
+    <section id="zones">
+      <div id="tray" class="hidden">
+        <div class="muted" style="font-size:12px">From Live: drag onto Everyone or onto a person</div>
+        <div class="chips" id="chips"></div>
+      </div>
+
+      <div class="zone everyone" data-to="all" id="everyoneZone">
+        <div class="zone-head">
+          <span class="title">Everyone</span>
+          <span class="sub" id="everyoneSub"></span>
+        </div>
+        <div class="zone-body" id="list-all"></div>
+      </div>
+
+      <div class="section-title">People: drop on someone to send only to them</div>
+      <div id="people"></div>
+    </section>
+
+    <aside id="chat">
+      <div class="chat-head"><span class="title">Chat</span><span class="muted" id="memberCount"></span></div>
+      <div id="memberList"></div>
+      <div id="messages"></div>
+      <form id="chatForm">
+        <input id="chatInput" placeholder="Message everyone…" maxlength="2000" autocomplete="off">
+        <button class="primary" type="submit">Send</button>
+      </form>
+    </aside>
+  </main>
+
+  <div id="toasts"></div>
+
+<script>
+(() => {
+  const BOOT = window.BOOT || { token: "", fileTypes: {} };
+  const ACCEPTED = new Set(Object.values(BOOT.fileTypes).flat());
+  const CLIP_AUDIO = new Set(["wav","wave","aif","aiff","aifc","flac","ogg","oga","mp3","m4a","aac"]);
+  const $ = (id) => document.getElementById(id);
+  let state = null;
+  const localQueue = []; // files waiting to upload: {key, file, to}
+  let uploading = false;
+
+  // ---------- host bridge ----------
+  function postToHost(message) {
+    if (window.webkit?.messageHandlers?.live) window.webkit.messageHandlers.live.postMessage(message);
+    else if (window.chrome?.webview) window.chrome.webview.postMessage(message);
+  }
+  const closeWindow = () => postToHost({ method: "close_and_send", params: ["{}"] });
+
+  // ---------- api ----------
+  async function api(pathname, body) {
+    const res = await fetch(pathname, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-token": BOOT.token },
+      body: JSON.stringify(body || {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Something went wrong");
+    return data;
+  }
+  const act = (pathname, body, okMsg) => api(pathname, body).then((r) => { if (okMsg) toast(okMsg, true); return r; }).catch((e) => toast(e.message));
+
+  function toast(text, ok) {
+    const el = document.createElement("div");
+    el.className = "toast" + (ok ? " ok" : "");
+    el.textContent = text;
+    $("toasts").appendChild(el);
+    setTimeout(() => el.remove(), ok ? 2500 : 6000);
+  }
+
+  // ---------- helpers ----------
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  const ext = (n) => (/\.([^.\\/]+)$/.exec(n) || [, ""])[1].toLowerCase();
+  function size(b) {
+    if (b < 1024) return b + " B";
+    if (b < 1048576) return (b / 1024).toFixed(0) + " KB";
+    if (b < 1073741824) return (b / 1048576).toFixed(1) + " MB";
+    return (b / 1073741824).toFixed(2) + " GB";
+  }
+  const time = (ts) => new Date(ts).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const nameOf = (id) => state?.members.find((m) => m.id === id)?.name || "someone";
+
+  // ---------- live updates ----------
+  function connectEvents() {
+    const es = new EventSource(`/events?t=${encodeURIComponent(BOOT.token)}`);
+    es.onmessage = (e) => { state = JSON.parse(e.data); render(); };
+    es.onerror = () => { $("status").innerHTML = `<span class="dot"></span><span>Lost contact with the extension…</span>`; };
+  }
+
+  // ---------- rendering ----------
+  let lastChatLen = -1;
+  function render() {
+    const s = state;
+    const inSession = !!s.code;
+    $("lobby").classList.toggle("hidden", inSession);
+    $("sessionView").classList.toggle("hidden", !inSession);
+    $("codePill").classList.toggle("hidden", !inSession);
+    $("leaveBtn").classList.toggle("hidden", !inSession);
+    $("nameInput").classList.toggle("hidden", !inSession);
+    $("codeText").textContent = s.code || "";
+
+    if (document.activeElement !== $("nameInput")) $("nameInput").value = s.userName || "";
+    if (document.activeElement !== $("lobbyName") && !$("lobbyName").value) $("lobbyName").value = s.userName || "";
+    if (document.activeElement !== $("relayInput")) $("relayInput").value = s.relayUrl || "";
+
+    const labels = { idle: "Not connected", connecting: "Connecting…", reconnecting: "Reconnecting…", connected: "Connected" };
+    const dotClass = s.connection === "connected" ? "on" : s.connection === "idle" ? "" : "wait";
+    $("status").innerHTML = `<span class="dot ${dotClass}"></span><span>${labels[s.connection]}</span>`;
+
+    $("banner").classList.toggle("hidden", !s.error || dismissedError === s.error);
+    $("bannerText").textContent = s.error || "";
+
+    $("createBtn").disabled = $("joinBtn").disabled = s.connection === "connecting";
+    if (!inSession) return;
+
+    const others = s.members.filter((m) => m.id !== s.me?.id);
+    const online = s.members.filter((m) => m.online).length;
+    $("memberCount").textContent = `${s.members.length}/${s.maxMembers} people`;
+    $("everyoneSub").textContent = `Everyone in the session gets these · up to ${s.maxFileMb} MB per file`;
+    $("memberList").innerHTML = s.members
+      .map((m) => `<span><span class="dot ${m.online ? "on" : ""}"></span>${esc(m.name)}${m.id === s.me?.id ? " (you)" : ""}</span>`)
+      .join("");
+
+    renderTray();
+    renderList($("list-all"), "all", "Drop files here to send them to everyone");
+    renderPeople(others);
+    renderChat();
+  }
+
+  function renderTray() {
+    $("tray").classList.toggle("hidden", !state.staged.length);
+    $("chips").innerHTML = state.staged
+      .map((it) => `<div class="chip" draggable="true" data-staged="${it.id}" title="${esc(size(it.size))}">${esc(it.name)}<button class="ghost small" data-unstage="${it.id}" title="Remove">✕</button></div>`)
+      .join("");
+  }
+
+  function renderPeople(others) {
+    const box = $("people");
+    if (!others.length) {
+      box.innerHTML = `<div class="empty-people">No one else is here yet. Send them the code <b style="color:var(--yellow)">${esc(state.code)}</b>.</div>`;
+      return;
+    }
+    box.querySelector(".empty-people")?.remove();
+    const ids = new Set(others.map((m) => m.id));
+    for (const card of [...box.children]) if (!ids.has(card.dataset.to)) card.remove();
+    for (const m of others) {
+      let card = box.querySelector(`.zone[data-to="${CSS.escape(m.id)}"]`);
+      if (!card) {
+        card = document.createElement("div");
+        card.className = "zone";
+        card.dataset.to = m.id;
+        card.innerHTML = `<div class="zone-head"><span class="dot"></span><span class="title"></span><span class="sub"></span></div><div class="zone-body"></div>`;
+        box.appendChild(card);
+      }
+      card.classList.toggle("offline", !m.online);
+      card.querySelector(".dot").className = "dot" + (m.online ? " on" : "");
+      card.querySelector(".title").textContent = m.name;
+      card.querySelector(".sub").textContent = m.online ? "Private" : "Offline · files wait for them";
+      renderList(card.querySelector(".zone-body"), m.id, `Drop files here to send them only to ${m.name}`);
+    }
+  }
+
+  // Files for a zone: "all" → broadcast files; member id → private files between me and them.
+  function filesFor(to) {
+    const me = state.me?.id;
+    return state.files
+      .filter((f) => (to === "all" ? f.to === "all" : f.to !== "all" && ((f.fromId === to && f.to === me) || (f.fromId === me && f.to === to))))
+      .sort((a, b) => b.ts - a.ts);
+  }
+
+  function renderList(el, to, hint) {
+    const rows = [];
+    for (const q of localQueue.filter((q) => q.to === to)) {
+      rows.push(fileRow({ name: q.file.name, meta: `Waiting to send · ${size(q.file.size)}`, tagName: q.file.name }));
+    }
+    for (const u of state.uploads.filter((u) => u.to === to)) {
+      if (u.status === "error") {
+        rows.push(fileRow({ name: u.name, meta: `<span class="err">${esc(u.error || "Failed")}</span>`, tagName: u.name, actions: `<button class="small" data-dismiss="${u.id}">Dismiss</button>` }));
+      } else {
+        const p = u.size ? Math.min(1, u.sent / u.size) : 0;
+        rows.push(fileRow({ name: u.name, meta: `Sending… ${Math.round(p * 100)}% of ${size(u.size)}`, tagName: u.name, progress: p }));
+      }
+    }
+    for (const f of filesFor(to)) rows.push(sharedRow(f));
+    const html = rows.length ? rows.join("") : `<div class="drop-hint">${esc(hint)}<br>Audio, MIDI, Live Sets, clips, presets and other files Live accepts</div>`;
+    if (el.__html !== html) { el.innerHTML = html; el.__html = html; }
+  }
+
+  function sharedRow(f) {
+    const who = f.direction === "out" ? "You" : esc(f.fromName);
+    let meta = `${who} · ${size(f.size)} · ${time(f.ts)}`;
+    let actions = "";
+    let progress;
+    if (f.direction === "out") {
+      actions = `<span class="done">Sent</span>`;
+    } else if (f.status === "downloading" || f.status === "queued") {
+      progress = f.progress;
+      meta = `${who} · receiving ${Math.round(f.progress * 100)}% of ${size(f.size)}`;
+    } else if (f.status === "error") {
+      meta = `<span class="err">${esc(f.error || "Download failed")}</span>`;
+      actions = `<button class="small" data-retry="${f.id}">Retry</button>`;
+    } else if (f.status === "ready") {
+      const canAdd = (f.kind === "audio" && CLIP_AUDIO.has(ext(f.name))) || f.kind === "midi";
+      const canImport = f.kind === "audio" || f.kind === "midi" || f.kind === "video";
+      actions =
+        (canAdd ? (f.added ? `<span class="done">Added</span>` : `<button class="small" data-add="${f.id}" title="Put it on a new track in the Arrangement">Add to Set</button>`) : "") +
+        (canImport && !f.added ? (f.imported ? `<span class="done">In project</span>` : `<button class="small" data-import="${f.id}" title="Copy into this project's folder (Current Project in Live's browser)">Import</button>`) : "") +
+        `<button class="small ghost" data-reveal="${f.id}" title="Show the file so you can drag it into Live">Show</button>`;
+    }
+    return fileRow({ name: f.name, meta, tagName: f.name, kind: f.kind, progress, actions });
+  }
+
+  function fileRow({ name, meta, tagName, kind, progress, actions = "" }) {
+    return `<div class="file">
+      <div class="tag ${kind || ""}">${esc(ext(tagName).toUpperCase().slice(0, 5))}</div>
+      <div style="min-width:0">
+        <div class="name" title="${esc(name)}">${esc(name)}</div>
+        <div class="meta">${meta}</div>
+        ${progress !== undefined ? `<div class="bar"><div style="width:${(progress * 100).toFixed(1)}%"></div></div>` : ""}
+      </div>
+      <div class="actions">${actions}</div>
+    </div>`;
+  }
+
+  function renderChat() {
+    const box = $("messages");
+    if (state.chat.length === lastChatLen) return;
+    const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
+    lastChatLen = state.chat.length;
+    box.innerHTML = state.chat.length
+      ? state.chat.map((m) => `<div class="msg ${m.fromId === state.me?.id ? "mine" : ""}"><div class="who"><b>${esc(m.fromName)}</b> · ${time(m.ts)}</div><div class="text">${esc(m.text)}</div></div>`).join("")
+      : `<div class="chat-empty">No messages yet.<br>Say hi to the session.</div>`;
+    if (atBottom || lastChatLen <= 1) box.scrollTop = box.scrollHeight;
+  }
+
+  // ---------- drag and drop ----------
+  // Stop the webview from navigating to a file dropped outside a zone.
+  ["dragover", "drop"].forEach((t) => window.addEventListener(t, (e) => e.preventDefault()));
+
+  let dragDepth = new WeakMap();
+  document.addEventListener("dragenter", (e) => {
+    const zone = e.target.closest?.(".zone");
+    if (!zone) return;
+    dragDepth.set(zone, (dragDepth.get(zone) || 0) + 1);
+    zone.classList.add("dragover");
+  });
+  document.addEventListener("dragleave", (e) => {
+    const zone = e.target.closest?.(".zone");
+    if (!zone) return;
+    const d = (dragDepth.get(zone) || 1) - 1;
+    dragDepth.set(zone, d);
+    if (d <= 0) zone.classList.remove("dragover");
+  });
+  document.addEventListener("dragover", (e) => {
+    if (e.target.closest?.(".zone")) { e.preventDefault(); e.dataTransfer.dropEffect = "copy"; }
+  });
+  document.addEventListener("drop", (e) => {
+    const zone = e.target.closest?.(".zone");
+    if (!zone) return;
+    e.preventDefault();
+    zone.classList.remove("dragover");
+    dragDepth = new WeakMap();
+    const to = zone.dataset.to;
+
+    const stagedId = e.dataTransfer.getData("application/x-session-share-staged");
+    if (stagedId) { act("/api/send-staged", { id: stagedId, to }); return; }
+
+    const files = [...(e.dataTransfer.files || [])];
+    if (!files.length) { toast("Nothing to send. Drag files from Finder/Explorer, Live's browser, or the From Live tray."); return; }
+    const rejected = [];
+    for (const file of files) {
+      if (!ACCEPTED.has(ext(file.name))) { rejected.push(file.name); continue; }
+      if (state.maxFileMb && file.size > state.maxFileMb * 1048576) { toast(`${file.name} is larger than ${state.maxFileMb} MB`); continue; }
+      localQueue.push({ key: Math.random().toString(36).slice(2), file, to });
+    }
+    if (rejected.length) toast(`Live doesn't accept ${rejected.length === 1 ? "this file" : "these files"}: ${rejected.join(", ")}`);
+    render();
+    pumpQueue();
+  });
+
+  document.addEventListener("dragstart", (e) => {
+    const chip = e.target.closest?.("[data-staged]");
+    if (!chip) return;
+    e.dataTransfer.setData("application/x-session-share-staged", chip.dataset.staged);
+    e.dataTransfer.setData("text/plain", chip.textContent);
+    e.dataTransfer.effectAllowed = "copy";
+  });
+
+  // One upload at a time, so a big drop doesn't swamp the connection.
+  function pumpQueue() {
+    if (uploading || !localQueue.length) return;
+    uploading = true;
+    const item = localQueue.shift();
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", `/api/upload?to=${encodeURIComponent(item.to)}&name=${encodeURIComponent(item.file.name)}&size=${item.file.size}`);
+    xhr.setRequestHeader("x-token", BOOT.token);
+    xhr.setRequestHeader("content-type", "application/octet-stream");
+    xhr.onload = () => {
+      if (xhr.status >= 400) { try { toast(JSON.parse(xhr.responseText).error); } catch { toast("Upload failed"); } }
+      finish();
+    };
+    xhr.onerror = () => { toast(`Couldn't send ${item.file.name}`); finish(); };
+    function finish() { uploading = false; render(); pumpQueue(); }
+    xhr.send(item.file);
+    render();
+  }
+
+  // ---------- buttons ----------
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("button");
+    if (!b) return;
+    const d = b.dataset;
+    if (d.add) { b.disabled = true; act("/api/add", { id: d.add }, "Added to a new track"); }
+    else if (d.import) { b.disabled = true; act("/api/import", { id: d.import }, "Copied into the project"); }
+    else if (d.reveal) act("/api/reveal", { id: d.reveal });
+    else if (d.retry) act("/api/retry", { id: d.retry });
+    else if (d.dismiss) act("/api/dismiss-upload", { id: d.dismiss });
+    else if (d.unstage) act("/api/unstage", { id: d.unstage });
+  });
+
+  const lobbyName = () => $("lobbyName").value.trim();
+  $("createBtn").onclick = () => {
+    if (!lobbyName()) { toast("Pick a user name first"); $("lobbyName").focus(); return; }
+    act("/api/create", { name: lobbyName() });
+  };
+  $("joinBtn").onclick = () => {
+    const code = $("codeInput").value.toUpperCase().replace(/[^A-Z0-9]/g, "");
+    if (!lobbyName()) { toast("Pick a user name first"); $("lobbyName").focus(); return; }
+    if (code.length !== 7) { toast("Session codes are 7 characters"); $("codeInput").focus(); return; }
+    act("/api/join", { name: lobbyName(), code });
+  };
+  $("codeInput").addEventListener("input", (e) => { e.target.value = e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ""); });
+  $("codeInput").addEventListener("keydown", (e) => { if (e.key === "Enter") $("joinBtn").click(); });
+  $("relaySave").onclick = () => act("/api/relay", { url: $("relayInput").value }, "Server saved");
+  $("leaveBtn").onclick = () => act("/api/leave");
+  $("closeBtn").onclick = closeWindow;
+  let dismissedError = null;
+  $("bannerClose").onclick = () => { dismissedError = state?.error; render(); };
+
+  function saveName() {
+    const v = $("nameInput").value.trim();
+    if (v && v !== state?.userName) act("/api/name", { name: v });
+  }
+  $("nameInput").addEventListener("change", saveName);
+  $("nameInput").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); });
+
+  $("copyBtn").onclick = async () => {
+    const code = state?.code || "";
+    try { await navigator.clipboard.writeText(code); }
+    catch {
+      const t = document.createElement("textarea");
+      t.value = code; document.body.appendChild(t); t.select(); document.execCommand("copy"); t.remove();
+    }
+    toast(`Copied ${code}`, true);
+  };
+
+  $("chatForm").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const text = $("chatInput").value.trim();
+    if (!text) return;
+    $("chatInput").value = "";
+    act("/api/chat", { text });
+  });
+
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeWindow(); });
+
+  connectEvents();
+})();
+</script>
+</body>
+</html>

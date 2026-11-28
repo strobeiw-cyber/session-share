@@ -1,0 +1,11 @@
+# Never commit Ableton's SDK packages – the SDK license doesn't allow redistributing them.
+*.tgz
+extensions-sdk-*.zip
+
+# Build output, installs and local settings
+node_modules/
+dist/
+*.ablx
+.env
+server/data/
+.DS_Store
